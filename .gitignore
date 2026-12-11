@@ -10,3 +10,7 @@ htmlcov/
 .vscode/
 .DS_Store
 Thumbs.db
+
+backend/hotel.db
+backend/*.db-wal
+backend/*.db-shm
