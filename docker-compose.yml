@@ -1,0 +1,63 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: hotel
+      POSTGRES_PASSWORD: hotel
+      POSTGRES_DB: hotel
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hotel -d hotel"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  payment-mock:                       #внешний платёжный провайдер
+    build: ./payment-mock
+    environment:
+      WEBHOOK_URL: http://backend:8000/api/payments/webhook
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-webhook-secret}
+    ports:
+      - "5001:5001"
+
+  backend:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+      payment-mock:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://hotel:hotel@db:5432/hotel
+      PAYMENT_PROVIDER_URL: http://payment-mock:5001
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-webhook-secret}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      HOLD_TTL_MINUTES: ${HOLD_TTL_MINUTES:-15}
+      PAYMENT_TIMEOUT_SECONDS: ${PAYMENT_TIMEOUT_SECONDS:-3}
+      SEARCH_CACHE_TTL: ${SEARCH_CACHE_TTL:-0}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-6000}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health').status==200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  tests:                              #тесты 
+    build: ./tests
+    profiles: ["tests"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BASE_URL: http://backend:8000
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-webhook-secret}
+
+volumes:
+  pgdata:
